@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mes événements</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--fond:#fff5f7;--carte:#fff;--texte:#2b0f3a;--prune:#6a1b7a;--rose:#d6246e;--or:#ffc53d}
+@media(prefers-color-scheme:dark){:root{--fond:#1b0c25;--carte:#2c163a;--texte:#fbeefa}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:520px;padding:0 16px 32px;background:var(--fond);color:var(--texte);font:16px Nunito,system-ui,sans-serif}
+h1{margin:0 -16px 20px;padding:36px 20px 40px;font:800 2.6rem/1 'Baloo 2',system-ui,sans-serif;color:#fff;
+ background:radial-gradient(circle,var(--or) 3px,transparent 4px) 0 0/44px 44px,linear-gradient(135deg,var(--prune),var(--rose));
+ border-radius:0 0 40px 40px;text-shadow:0 3px 0 #2b0f3a}
+input,button{width:100%;padding:14px;margin:5px 0;border-radius:14px;border:2px solid #c9a4d1;font:inherit}
+input{background:var(--carte);color:var(--texte)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+button{background:var(--rose);color:#fff;border:0;font-weight:700;box-shadow:0 4px 0 var(--prune);cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--prune)}
+#creer,#sortir{background:var(--prune);box-shadow:none}
+ul{list-style:none;padding:0}
+li{display:flex;gap:14px;align-items:center;background:var(--carte);padding:12px;margin:14px 0;border-radius:18px;box-shadow:0 6px 18px #6a1b7a26}
+.jour{flex:none;width:64px;text-align:center;border-radius:12px;background:var(--or);color:#2b0f3a;border-top:12px solid var(--rose);font:800 1.7rem/1.1 'Baloo 2',sans-serif;padding:4px}
+.jour small{display:block;font:700 .75rem Nunito,sans-serif}
+.info{flex:1;min-width:0;overflow-wrap:anywhere}
+.info strong{display:block;font-size:1.15rem}
+li button{width:auto;flex:none;padding:8px 12px;background:transparent;color:var(--texte);border:2px solid #c9a4d1;box-shadow:none}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<h1>Mes<br>événements 🎉</h1>
+<p id="message" role="status"></p>
+
+<section id="connexion">
+  <input id="email" type="email" placeholder="Votre e-mail">
+  <input id="mdp" type="password" placeholder="Mot de passe (6 caractères minimum)">
+  <button id="entrer">Se connecter</button>
+  <button id="creer">Créer un compte</button>
+</section>
+
+<section id="app" hidden>
+  <input id="titre" placeholder="Nom de l'événement" maxlength="80">
+  <input id="date" type="date">
+  <input id="lieu" placeholder="Lieu" maxlength="80">
+  <button id="ajouter">Ajouter l'événement</button>
+  <ul id="liste"></ul>
+  <button id="sortir">Se déconnecter</button>
+</section>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut }
+  from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+import { getFirestore, collection, addDoc, deleteDoc, onSnapshot, query, orderBy }
+  from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+
+// ===== REMPLACEZ CE BLOC PAR CELUI DE FIREBASE =====
+const firebaseConfig = {
+  apiKey: "A_REMPLACER",
+  authDomain: "A_REMPLACER",
+  projectId: "A_REMPLACER",
+  appId: "A_REMPLACER"
+};
+// ===================================================
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const dire = texte => $("message").textContent = texte;
+let ref, arret;
+
+const acces = action => action(auth, $("email").value.trim(), $("mdp").value)
+  .catch(e => dire("Échec. Vérifiez l'e-mail et le mot de passe. (" + e.code + ")"));
+$("entrer").onclick = () => acces(signInWithEmailAndPassword);
+$("creer").onclick = () => acces(createUserWithEmailAndPassword);
+$("sortir").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, user => {
+  $("connexion").hidden = !!user;
+  $("app").hidden = !user;
+  dire("");
+  if (arret) arret();
+  $("liste").replaceChildren();
+  if (!user) return;
+  ref = collection(db, "users", user.uid, "evenements");
+  arret = onSnapshot(query(ref, orderBy("date")), snap => {
+    $("liste").replaceChildren(...snap.docs.map(d => {
+      const { titre, date, lieu } = d.data();
+      const li = document.createElement("li");
+      const jour = document.createElement("div");
+      jour.className = "jour";
+      const quand = new Date(date + "T12:00");
+      const mois = document.createElement("small");
+      mois.textContent = quand.toLocaleDateString("fr-FR", { month: "short", year: "numeric" });
+      jour.append(quand.getDate(), mois);
+      const info = document.createElement("div");
+      info.className = "info";
+      const nom = document.createElement("strong");
+      nom.textContent = titre;
+      info.append(nom, lieu);
+      const sup = document.createElement("button");
+      sup.textContent = "Supprimer";
+      sup.onclick = () => confirm("Supprimer cet événement ?") && deleteDoc(d.ref);
+      li.append(jour, info, sup);
+      return li;
+    }));
+    if (snap.empty) $("liste").textContent = "Aucun événement. Ajoutez le premier.";
+  }, e => dire("Lecture impossible : " + e.code));
+});
+
+$("ajouter").onclick = () => {
+  const titre = $("titre").value.trim(), date = $("date").value, lieu = $("lieu").value.trim();
+  if (!titre || !date) return dire("Écrivez le nom et choisissez la date.");
+  addDoc(ref, { titre, date, lieu }).catch(e => dire("Ajout impossible : " + e.code));
+  $("titre").value = $("lieu").value = "";
+  dire("");
+};
+</script>
+</body>
+</html>
